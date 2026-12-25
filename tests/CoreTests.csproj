@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/AppSettings.cs" Link="AppSettings.cs" />
+    <Compile Include="../src/FilenameFormatter.cs" Link="FilenameFormatter.cs" />
+    <Compile Include="../src/F12KeyMatcher.cs" Link="F12KeyMatcher.cs" />
+    <Compile Include="KeysStub.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="FilenameTests.cs" />
+  </ItemGroup>
+</Project>
