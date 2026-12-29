@@ -79,6 +79,7 @@ internal static class Tests
         Check("Generic extended Ctrl mapped correctly", () => { var m = new F12KeyMatcher(); m.Process(0x11, 0, 1, true, bindings); Equal(2u, m.Modifiers); m.Process(0x11, 0, 1, false, bindings); Equal(0u, m.Modifiers); });
         Check("Unrelated typed keys are passed through", () => { var m = new F12KeyMatcher(); Equal((false, 0), m.Process(0x41, 0, 0, true, bindings)); });
         Check("Cleared bindings do not trigger", () => { var m = new F12KeyMatcher(); m.Seed(0xA2, true); Equal((false, 0), m.Process(0x7B, 0, 0, true, Array.Empty<F12Binding>())); });
+        OutputTests.Run(Check);
         Console.WriteLine($"RESULT {_passed} passed / {_failed} failed");
         Environment.ExitCode = _failed == 0 ? 0 : 1;
     }

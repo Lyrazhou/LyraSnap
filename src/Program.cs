@@ -14,7 +14,8 @@ internal static class ProductInfo
 {
     internal const string Name = "弦截屏 LyraSnap";
     internal const string EnglishName = "LyraSnap";
-    internal const string Version = "V261225A";
+    internal const string Version = "V261229A";
+    internal const string ReleaseDate = "2026-12-29";
     internal const string Studio = "天琴工作室（Lyra Studio）出品";
     internal const string Creator = "海舟（Lyrazhou）制作";
     internal const string Email = "fantasyland@163.com";
@@ -58,6 +59,7 @@ internal sealed class CaptureContext : ApplicationContext
     private readonly Icon _icon;
     private readonly ContextMenuStrip _menu = new();
     private readonly ToolStripMenuItem _quickItem, _regionItem, _settingsItem, _exitItem;
+    private readonly ToolStripMenuItem _clipboardItem;
     private SaveToast? _toast;
     private SettingsForm? _settingsForm;
     private bool _busy, _settingsOpen, _disposed;
@@ -72,10 +74,11 @@ internal sealed class CaptureContext : ApplicationContext
         var name = new ToolStripMenuItem(ProductInfo.Name + "  " + ProductInfo.Version) { Enabled = false };
         _quickItem = new ToolStripMenuItem("直接截图", null, (_, _) => CaptureNow(false));
         _regionItem = new ToolStripMenuItem("选择区域截图", null, (_, _) => CaptureNow(true));
+        _clipboardItem = new ToolStripMenuItem("截图到剪贴板", null, (_, _) => ToggleClipboardOutput()) { CheckOnClick = false };
         _settingsItem = new ToolStripMenuItem("设置…", null, (_, _) => OpenSettings());
         var about = new ToolStripMenuItem("关于弦截屏 / LyraSnap…", null, (_, _) => ShowAbout());
         _exitItem = new ToolStripMenuItem("退出", null, (_, _) => ExitThread());
-        _menu.Items.AddRange(new ToolStripItem[] { name, new ToolStripSeparator(), _quickItem, _regionItem, new ToolStripSeparator(), _settingsItem, about, new ToolStripSeparator(), _exitItem });
+        _menu.Items.AddRange(new ToolStripItem[] { name, new ToolStripSeparator(), _quickItem, _regionItem, new ToolStripSeparator(), _clipboardItem, _settingsItem, about, new ToolStripSeparator(), _exitItem });
         _tray = new NotifyIcon { Icon = _icon, Text = ProductInfo.Name + " " + ProductInfo.Version, ContextMenuStrip = _menu, Visible = true };
         _tray.MouseDoubleClick += (_, e) => { if (e.Button == MouseButtons.Left) OpenSettings(); };
         _hotkeys.HotkeyPressed += id => { if (id == Platform.QuickId) CaptureNow(false); else if (id == Platform.RegionId) CaptureNow(true); };
@@ -109,8 +112,26 @@ internal sealed class CaptureContext : ApplicationContext
         _quickItem.Text = "直接截图    " + _settings.QuickHotkey.Display;
         _regionItem.Text = "选择区域截图    " + _settings.RegionHotkey.Display;
         _quickItem.Enabled = _regionItem.Enabled = !_busy && !_settingsOpen;
+        _clipboardItem.Checked = _settings.OutputDestination == ScreenshotDestination.Clipboard;
+        _clipboardItem.Enabled = !_busy && !_settingsOpen;
+        _tray.Text = ProductInfo.Name + " " + ProductInfo.Version + (_clipboardItem.Checked ? " · 剪贴板" : " · 文件");
         _settingsItem.Enabled = !_busy;
         _exitItem.Enabled = !_busy;
+    }
+    private void ToggleClipboardOutput()
+    {
+        if (_busy || _settingsOpen || _disposed) return;
+        try
+        {
+            // Save first: if disk persistence fails, both the active mode and checkmark stay unchanged.
+            _settings = OutputModeSettings.Toggle(_settings, SettingsStore.Save);
+        }
+        catch (Exception ex)
+        {
+            Platform.Log(ex);
+            ShowToast("输出方式未切换", "本地设置保存失败，仍使用原输出方式。\r\n" + ex.Message, true, 8);
+        }
+        RefreshMenu();
     }
     private async void CaptureNow(bool region)
     {
@@ -129,18 +150,29 @@ internal sealed class CaptureContext : ApplicationContext
             using Bitmap? screenshot = region ? CaptureSelected() : Platform.Capture(Platform.QuickBounds(_settings));
             if (screenshot == null) return;
             AppSettings saveSettings = _settings;
-            string savedPath = await Task.Run(() => CaptureWriter.Save(screenshot, saveSettings));
+            CaptureOutputResult output = await CaptureOutput.WriteAsync(screenshot, saveSettings,
+                (image, settings) => Task.Run(() => CaptureWriter.Save(image, settings)), ClipboardWriter.CopyAsync);
             string? persistenceWarning = null;
-            try { SettingsStore.Save(saveSettings); }
-            catch (Exception ex) { Platform.Log(ex); persistenceWarning = "截图已保存，但序号设置未能写入。"; }
+            if (output.Destination == ScreenshotDestination.File)
+            {
+                try { SettingsStore.Save(saveSettings); }
+                catch (Exception ex) { Platform.Log(ex); persistenceWarning = "截图已保存，但序号设置未能写入。"; }
+            }
             if (saveSettings.BeepEnabled) _ = Task.Run(Platform.ShortBeep);
-            if (saveSettings.NotificationEnabled) ShowToast("截图已保存至", savedPath, false, saveSettings.NotificationSeconds);
-            if (persistenceWarning != null) ShowToast(persistenceWarning, savedPath, true, 8);
+            if (saveSettings.NotificationEnabled)
+            {
+                if (output.Destination == ScreenshotDestination.Clipboard)
+                    ShowToast("截图已复制到剪贴板", "可按 Ctrl+V 粘贴到支持图片的应用。本次未保存图片文件。", false, saveSettings.NotificationSeconds);
+                else ShowToast("截图已保存至", output.SavedPath!, false, saveSettings.NotificationSeconds);
+            }
+            if (persistenceWarning != null) ShowToast(persistenceWarning, output.SavedPath!, true, 8);
         }
         catch (Exception ex)
         {
             Platform.Log(ex);
-            ShowToast("截图保存失败", ex.Message + "\r\n目标目录：" + _settings.SaveDirectory, true, 8);
+            bool clipboard = _settings.OutputDestination == ScreenshotDestination.Clipboard;
+            ShowToast(clipboard ? "截图复制失败" : "截图保存失败",
+                ex.Message + (clipboard ? "\r\n本次未保存图片文件。" : "\r\n目标目录：" + _settings.SaveDirectory), true, 8);
         }
         finally { _busy = false; if (!_disposed) RefreshMenu(); }
     }
@@ -186,8 +218,12 @@ internal sealed class CaptureContext : ApplicationContext
     {
         if (draft.QuickHotkey.Key == Keys.None || draft.RegionHotkey.Key == Keys.None) return "请选择两个快捷键。";
         if (draft.QuickHotkey.SameAs(draft.RegionHotkey)) return "两个截图快捷键不能相同。";
-        string? validation = CaptureWriter.Validate(draft);
-        if (validation != null) return validation;
+        if (!Enum.IsDefined(draft.OutputDestination)) return "请选择截图输出方式。";
+        if (draft.OutputDestination == ScreenshotDestination.File)
+        {
+            string? validation = CaptureWriter.Validate(draft);
+            if (validation != null) return validation;
+        }
         try { _ = Platform.QuickBounds(draft); }
         catch (Exception ex) { return ex.Message; }
         // Do not accidentally reuse the stale sequence number from a settings draft.
@@ -201,10 +237,13 @@ internal sealed class CaptureContext : ApplicationContext
         }
         try
         {
-            // Writable-directory validation is done at apply time, not on every keystroke.
-            Directory.CreateDirectory(draft.SaveDirectory);
-            string probe = Path.Combine(draft.SaveDirectory, ".lyrasnap-" + Guid.NewGuid().ToString("N") + ".tmp");
-            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+            // Clipboard mode never probes or creates the screenshot directory.
+            if (draft.OutputDestination == ScreenshotDestination.File)
+            {
+                Directory.CreateDirectory(draft.SaveDirectory);
+                string probe = Path.Combine(draft.SaveDirectory, ".lyrasnap-" + Guid.NewGuid().ToString("N") + ".tmp");
+                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)) { }
+            }
             Platform.SetStartup(draft.StartWithWindows);
             SettingsStore.Save(draft);
             _settings = draft;
@@ -229,7 +268,7 @@ internal sealed class CaptureContext : ApplicationContext
     }
     private void ShowAbout()
     {
-        MessageBox.Show(ProductInfo.Name + " / " + ProductInfo.EnglishName + "  " + ProductInfo.Version + "\n发布日期：2026-12-25\n\n" + ProductInfo.Studio + "\n" + ProductInfo.Creator + "\n" + ProductInfo.Email + "\n\nCtrl + F12：直接截图（默认）\nCtrl + Alt + F12：区域截图（默认）\n单击框选窗体/对话框/面板，拖拽选择矩形。\n选择后点击打勾或 Enter 保存；打叉、Esc 或右键取消。\n\n关闭设置窗口后仍在托盘运行。通过“退出”结束程序。", "关于弦截屏 / LyraSnap", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(ProductInfo.Name + "  " + ProductInfo.Version + "\n发布日期：" + ProductInfo.ReleaseDate + "\n\n" + ProductInfo.Studio + "\n" + ProductInfo.Creator + "\n" + ProductInfo.Email + "\n\nCtrl + F12：直接截图（默认）\nCtrl + Alt + F12：区域截图（默认）\n单击框选窗体/对话框/面板，拖拽选择矩形。\n选择后点击打勾或 Enter 输出；打叉、Esc 或右键取消。\n\n设置或托盘菜单可选择输出到文件或剪贴板。\n关闭设置窗口后仍在托盘运行。通过“退出”结束程序。", "关于弦截屏 / LyraSnap", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
     protected override void ExitThreadCore()
     {

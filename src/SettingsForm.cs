@@ -14,6 +14,7 @@ public sealed class SettingsForm : WF.Form
     private readonly WF.TabControl _tabs;
     private readonly WF.TabPage _capturePage;
     private readonly WF.TabPage _filesPage;
+    private readonly WF.ComboBox _outputDestination;
     private readonly HotkeyEditor _quickHotkey;
     private readonly HotkeyEditor _regionHotkey;
     private readonly WF.ComboBox _mode;
@@ -25,6 +26,7 @@ public sealed class SettingsForm : WF.Form
     private readonly WF.NumericUpDown _fixedWidth;
     private readonly WF.NumericUpDown _fixedHeight;
     private readonly WF.Button _pickButton;
+    private readonly WF.TableLayoutPanel _directoryRow;
     private readonly WF.TextBox _directory;
     private readonly WF.TextBox _template;
     private readonly WF.ComboBox _format;
@@ -52,7 +54,7 @@ public sealed class SettingsForm : WF.Form
         _validateAndApply = validateAndApply;
 
         SuspendLayout();
-        Text = "弦截屏 LyraSnap · 设置 · V261225A";
+        Text = "弦截屏 LyraSnap · 设置 · " + ProductInfo.Version;
         Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
         AutoScaleMode = WF.AutoScaleMode.Dpi;
         ClientSize = new Size(800, 740);
@@ -83,7 +85,7 @@ public sealed class SettingsForm : WF.Form
         };
         header.Controls.Add(new WF.Label
         {
-            Text = "按下快捷键，截图即刻保存", AutoSize = true,
+            Text = "按下快捷键，截图保存到文件或剪贴板", AutoSize = true,
             Font = new Font(Font, FontStyle.Bold), Margin = new WF.Padding(0, 0, 0, 5)
         });
         header.Controls.Add(new WF.Label
@@ -98,6 +100,14 @@ public sealed class SettingsForm : WF.Form
         _capturePage = CreatePage("截图 / 快捷键", out WF.TableLayoutPanel capture);
         _filesPage = CreatePage("文件保存", out WF.TableLayoutPanel files);
         CreatePage("反馈 / 其他", out WF.TableLayoutPanel feedback);
+
+        AddSection(capture, "截图输出");
+        _outputDestination = CreateCombo("截图输出");
+        _outputDestination.Items.Add(new DestinationItem(ScreenshotDestination.File, "保存到文件（默认）"));
+        _outputDestination.Items.Add(new DestinationItem(ScreenshotDestination.Clipboard, "保存到剪贴板（不生成文件）"));
+        _outputDestination.SelectedIndex = _initial.OutputDestination == ScreenshotDestination.Clipboard ? 1 : 0;
+        AddRow(capture, "输出方式", _outputDestination);
+        AddNote(capture, "同时适用于直接截图和区域截图，与托盘菜单共用同一输出状态；保存设置后同步生效。剪贴板模式只复制图片，不生成文件；文件保存参数会保留，切回文件模式可继续使用。无需增加快捷键。");
 
         AddSection(capture, "全局快捷键");
         _quickHotkey = new HotkeyEditor(_initial.QuickHotkey ?? new HotkeySpec());
@@ -175,25 +185,25 @@ public sealed class SettingsForm : WF.Form
         _pickButton = CreateButton("在屏幕上框选…(&R)");
         _pickButton.Click += PickRectangle;
         AddRow(capture, "选择区域", _pickButton);
-        AddNote(capture, "坐标采用整个虚拟桌面的物理像素；左侧或上方显示器的 X、Y 可以为负数。自动截图直接保存，不显示选区交互。");
+        AddNote(capture, "坐标采用整个虚拟桌面的物理像素；左侧或上方显示器的 X、Y 可以为负数。自动截图按所选输出方式保存到文件或复制到剪贴板，不显示选区交互。");
         AddSection(capture, "区域截图操作");
         AddNote(capture, "使用区域快捷键后：单击选择指针下最小的窗体、对话框或面板（不是按钮）；拖拽可画矩形。点击勾选或按 Enter 确认，点击叉号或按 Esc 取消。屏幕框选也由主程序提供的回调完成。");
 
         AddSection(files, "保存位置");
         _directory = CreateTextBox("保存目录", _initial.SaveDirectory);
-        var directoryRow = new WF.TableLayoutPanel
+        _directoryRow = new WF.TableLayoutPanel
         {
             Dock = WF.DockStyle.Top, AutoSize = true, ColumnCount = 2,
             Margin = WF.Padding.Empty
         };
-        directoryRow.ColumnStyles.Add(new WF.ColumnStyle(WF.SizeType.Percent, 100F));
-        directoryRow.ColumnStyles.Add(new WF.ColumnStyle(WF.SizeType.AutoSize));
+        _directoryRow.ColumnStyles.Add(new WF.ColumnStyle(WF.SizeType.Percent, 100F));
+        _directoryRow.ColumnStyles.Add(new WF.ColumnStyle(WF.SizeType.AutoSize));
         var browse = CreateButton("浏览…(&B)");
         browse.Click += BrowseDirectory;
-        directoryRow.Controls.Add(_directory, 0, 0);
-        directoryRow.Controls.Add(browse, 1, 0);
-        AddRow(files, "保存目录", directoryRow);
-        AddNote(files, "截图会自动写入此目录。设置窗口不会自动打开目录或图片；目录可用性由主程序在保存设置时验证。");
+        _directoryRow.Controls.Add(_directory, 0, 0);
+        _directoryRow.Controls.Add(browse, 1, 0);
+        AddRow(files, "保存目录", _directoryRow);
+        AddNote(files, "文件模式下截图会自动写入此目录。剪贴板模式下本页参数不可编辑且保留原值，不生成文件。设置窗口不会自动打开目录或图片；文件模式的目录可用性由主程序在保存设置时验证。");
 
         AddSection(files, "文件命名");
         _template = CreateTextBox("文件名模板", _initial.FilenameTemplate);
@@ -225,7 +235,7 @@ public sealed class SettingsForm : WF.Form
         AddRow(feedback, "通知", _notification);
         _notificationSeconds = CreateNumber("通知持续秒数", 2, 20, _initial.NotificationSeconds);
         AddRow(feedback, "通知时长", NumberWithSuffix(_notificationSeconds, "秒（2–20）"));
-        AddNote(feedback, "成功时在主屏右下角显示完整保存路径，不抢占当前窗口焦点。通知不自动打开文件或目录，关闭通知不影响保存。");
+        AddNote(feedback, "成功时在主屏右下角显示通知：文件模式显示完整保存路径；剪贴板模式提示图片已复制到剪贴板，不生成文件。不抢占当前窗口焦点，不自动打开文件或目录；关闭通知不影响截图输出。");
         AddSection(feedback, "启动与托盘");
         _startWithWindows = CreateCheck("登录 Windows 后自动启动", _initial.StartWithWindows);
         AddRow(feedback, "开机启动", _startWithWindows);
@@ -263,15 +273,15 @@ public sealed class SettingsForm : WF.Form
         AcceptButton = _saveButton;
         CancelButton = cancel;
 
+        _outputDestination.SelectedIndexChanged += (_, _) => UpdateOutputState();
         _mode.SelectedIndexChanged += (_, _) => UpdateCaptureState();
         _allMonitors.CheckedChanged += (_, _) => UpdateCaptureState();
         _template.TextChanged += (_, _) => UpdatePreview();
         _format.SelectedIndexChanged += (_, _) => { UpdateFormatState(); UpdatePreview(); };
         _notification.CheckedChanged += (_, _) => _notificationSeconds.Enabled = _notification.Checked;
         UpdateCaptureState();
-        UpdateFormatState();
+        UpdateOutputState();
         _notificationSeconds.Enabled = _notification.Checked;
-        UpdatePreview();
         ResumeLayout(true);
     }
 
@@ -425,6 +435,8 @@ public sealed class SettingsForm : WF.Form
         _rectangleFields.Controls.Add(number, column + 1, row);
     }
 
+    private ScreenshotDestination SelectedDestination =>
+        (_outputDestination.SelectedItem as DestinationItem)?.Value ?? ScreenshotDestination.File;
     private CaptureMode SelectedMode => (_mode.SelectedItem as ModeItem)?.Value ?? CaptureMode.FullScreen;
     private ImageFormatKind SelectedFormat => (_format.SelectedItem as FormatItem)?.Value ?? ImageFormatKind.Png;
 
@@ -440,10 +452,28 @@ public sealed class SettingsForm : WF.Form
         _pickButton.Enabled = true;
     }
 
-    private void UpdateFormatState() => _jpegQuality.Enabled = SelectedFormat == ImageFormatKind.Jpg;
+    private void UpdateOutputState()
+    {
+        bool fileOutput = SelectedDestination == ScreenshotDestination.File;
+        _directoryRow.Enabled = fileOutput;
+        _template.Enabled = fileOutput;
+        _format.Enabled = fileOutput;
+        UpdateFormatState();
+        UpdatePreview();
+    }
+
+    private void UpdateFormatState() => _jpegQuality.Enabled =
+        SelectedDestination == ScreenshotDestination.File && SelectedFormat == ImageFormatKind.Jpg;
 
     private void UpdatePreview()
     {
+        if (SelectedDestination == ScreenshotDestination.Clipboard)
+        {
+            _previewError = null;
+            _preview.Text = "剪贴板模式：仅复制图片，不生成文件。切回文件模式后恢复文件名预览。";
+            _preview.ForeColor = SystemColors.GrayText;
+            return;
+        }
         try
         {
             string value = FilenameFormatter.Preview(_template.Text, DateTime.Now,
@@ -526,26 +556,30 @@ public sealed class SettingsForm : WF.Form
             FocusError(_capturePage, _regionHotkey, "自动截图和区域截图不能使用相同的快捷键。");
             return;
         }
-        if (string.IsNullOrWhiteSpace(_directory.Text))
+        if (SelectedDestination == ScreenshotDestination.File)
         {
-            FocusError(_filesPage, _directory, "请填写截图保存目录。");
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(_template.Text))
-        {
-            FocusError(_filesPage, _template, "请填写文件名模板。");
-            return;
-        }
-        UpdatePreview();
-        if (_previewError is not null)
-        {
-            FocusError(_filesPage, _template, "文件名模板无效：" + _previewError);
-            return;
+            if (string.IsNullOrWhiteSpace(_directory.Text))
+            {
+                FocusError(_filesPage, _directory, "请填写截图保存目录。");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(_template.Text))
+            {
+                FocusError(_filesPage, _template, "请填写文件名模板。");
+                return;
+            }
+            UpdatePreview();
+            if (_previewError is not null)
+            {
+                FocusError(_filesPage, _template, "文件名模板无效：" + _previewError);
+                return;
+            }
         }
 
         AppSettings draft = _initial.Clone();
         draft.QuickHotkey = quick;
         draft.RegionHotkey = region;
+        draft.OutputDestination = SelectedDestination;
         draft.QuickMode = SelectedMode;
         draft.MonitorDeviceName = (_monitor.SelectedItem as MonitorItem)?.DeviceName ?? "";
         draft.AllMonitors = SelectedMode == CaptureMode.FullScreen && _allMonitors.Checked;
@@ -553,10 +587,14 @@ public sealed class SettingsForm : WF.Form
         draft.FixedY = decimal.ToInt32(_fixedY.Value);
         draft.FixedWidth = decimal.ToInt32(_fixedWidth.Value);
         draft.FixedHeight = decimal.ToInt32(_fixedHeight.Value);
-        draft.SaveDirectory = _directory.Text.Trim();
-        draft.FilenameTemplate = _template.Text.Trim();
-        draft.ImageFormat = SelectedFormat;
-        draft.JpegQuality = decimal.ToInt32(_jpegQuality.Value);
+        // 剪贴板模式保留传入的原始文件参数，不因控件显示或修剪而改变配置。
+        if (draft.OutputDestination == ScreenshotDestination.File)
+        {
+            draft.SaveDirectory = _directory.Text.Trim();
+            draft.FilenameTemplate = _template.Text.Trim();
+            draft.ImageFormat = SelectedFormat;
+            draft.JpegQuality = decimal.ToInt32(_jpegQuality.Value);
+        }
         draft.BeepEnabled = _beep.Checked;
         draft.NotificationEnabled = _notification.Checked;
         draft.NotificationSeconds = decimal.ToInt32(_notificationSeconds.Value);
@@ -590,6 +628,11 @@ public sealed class SettingsForm : WF.Form
     private void ShowError(string message) => WF.MessageBox.Show(this,
         string.IsNullOrWhiteSpace(message) ? "设置未能应用，请检查后重试。" : message,
         "请检查设置", WF.MessageBoxButtons.OK, WF.MessageBoxIcon.Warning);
+
+    private sealed record DestinationItem(ScreenshotDestination Value, string Text)
+    {
+        public override string ToString() => Text;
+    }
 
     private sealed record ModeItem(CaptureMode Value, string Text)
     {

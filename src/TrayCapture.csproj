@@ -9,16 +9,16 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <AssemblyName>LyraSnap</AssemblyName>
     <RootNamespace>TrayCapture</RootNamespace>
-    <Version>26.12.25.1</Version>
-    <AssemblyVersion>26.12.25.1</AssemblyVersion>
-    <FileVersion>26.12.25.1</FileVersion>
-    <InformationalVersion>V261225A</InformationalVersion>
+    <Version>26.12.29.1</Version>
+    <AssemblyVersion>26.12.29.1</AssemblyVersion>
+    <FileVersion>26.12.29.1</FileVersion>
+    <InformationalVersion>V261229A</InformationalVersion>
     <Product>弦截屏 / LyraSnap</Product>
     <Title>LyraSnap</Title>
     <Company>天琴工作室（Lyra Studio）</Company>
     <Authors>海舟（Lyrazhou）</Authors>
     <Copyright>天琴工作室（Lyra Studio）出品，海舟（Lyrazhou）制作</Copyright>
-    <Description>弦截屏 V261225A · Windows 托盘截图工具 · fantasyland@163.com</Description>
+    <Description>弦截屏 V261229A · Windows 托盘截图工具 · fantasyland@163.com</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <PublishTrimmed>false</PublishTrimmed>
